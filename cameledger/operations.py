@@ -21,6 +21,7 @@ class Operation:
     defaults: dict
     layer: str | None
     unit: str
+    store_args: bool = False
 
     def public(self):
         return {
@@ -91,10 +92,17 @@ TOOLS = OrderedDict([
                          {"max_conflict":.12,"feather_px":10}, "uncertain", "linear luma")),
     ("texture", Operation("Surface microtexture", "Surface detail", 1, 1, "polygon", texture.surface_roughness,
                          {"radius":2.4,"rough_limit":.04}, "ripple", "local luma departure")),
+    ("texture-ridge", Operation("Surface microtexture ridge check", "Surface detail", 1, 1, "polygon", texture.ridge_microtexture,
+                         {"radius":2.4,"rough_limit":.04,"ridge_half_width":3,"ridge_contrast":.04},
+                         "ripple", "local luma departure", store_args=True)),
     ("direction", Operation("Printed structure direction", "Surface detail", 1, 1, "polygon", texture.surface_direction,
                            {"confidence":.61,"radius":4.5}, "ripple", "degrees")),
     ("spectrum", Operation("Glass texture spacing spectrum", "Surface detail", 1, 1, "polygon", texture.ripple_spectrum,
                           {"minimum_cycle_pixels":4,"maximum_cycle_pixels":50}, "selection", "linear luma")),
+    ("spacing-align", Operation("Rolled texture spacing alignment", "Surface detail", 1, 1, "polygon", texture.rolled_texture_alignment,
+                               {"near_pitch_pixels":20,"far_pitch_pixels":24,"minimum_contrast":.01,
+                                "preference":"coverage","polarity":"bright_peak"},
+                               "selection", "linear luma")),
     ("edge-density", Operation("Image edge density", "Surface detail", 1, 1, "polygon", texture.edge_density,
                               {"radius":2.5,"threshold":.07}, "edge", "local luma gradient")),
     ("scale", Operation("Panel scale cross-check", "Scale", 1, 1, "none", scale.scale_crosscheck,
@@ -154,7 +162,9 @@ def compute(store, workspace_id, operation, capture_ids, parameters):
     frames = [store.load_frame(handle) for handle in handles]
     options = dict(tool.defaults)
     options.update(mapping(parameters, "Measurement parameters"))
-    if tool.maximum > 2:
+    if tool.store_args:
+        report, arrays = tool.handler(store, workspace_id, *frames, options)
+    elif tool.maximum > 2:
         report, arrays = tool.handler(frames, options)
     else:
         report, arrays = tool.handler(*frames, options)

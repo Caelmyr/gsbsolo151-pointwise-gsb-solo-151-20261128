@@ -42,7 +42,11 @@ def photo(cells, backlit, alternate=False):
                       (.25,.13,.19),(.31,.27,.18),(.19,.20,.17)])
     y,x=np.indices(cells.shape)
     ripple=.028*np.sin(x*.29+np.cos(y*.17))+.017*np.cos(x*.089+y*.13)
-    factor=np.where(cells!=0,1+ripple,1.0)
+    # A factory rolled rib: one fixed 22 px pitch and one shared origin column,
+    # strong enough that exact peak columns clear a small immediate-neighbour margin.
+    rib_phase=(x-70)/22.0
+    rolled_rib=.06*(1.0-4.0*np.abs(rib_phase-np.round(rib_phase)))
+    factor=np.where(cells!=0,1+ripple+rolled_rib,1.0)
     image=(through if backlit else surface)[cells]*factor[...,None]
     if not backlit:
         at=np.zeros(cells.shape,dtype=bool)

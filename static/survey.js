@@ -13,6 +13,13 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Amber glass colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_cobalt_glass_cue:"Maximum cobalt glass cue",
+  near_pitch_pixels:"Near factory spacing (px)", far_pitch_pixels:"Far factory spacing (px)",
+  minimum_contrast:"Minimum side contrast", origin_column:"Starting column",
+  row_a:"First original row", row_b:"Second original row",
+  preference:"Centre selection preference", polarity:"Texture centre polarity",
+  ridge_half_width:"Ridge shoulder half-width (px)", ridge_contrast:"Ridge brightness margin",
+  ridge_row:"Ridge check row", ridge_centre_column:"Saved texture centre column",
+  spacing_result_id:"Adopted spacing finding",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#171e35,#363f69,#61528b,#b8809b,#fbddb5)",
@@ -252,9 +259,14 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["cobalt_glass","amber_glass","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {
+    descriptor:["cobalt_glass","amber_glass","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes),
+    preference:[["coverage","Mark as many centres as possible"],["prominence","Weakest centre stays prominent"]],
+    polarity:[["bright_peak","Bright peak"],["dark_valley","Dark valley"]],
+  };
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(([value, title]) => option(value, title)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -286,9 +298,13 @@ function updateFields() {
     "lead-gaps":{points:[[45,253],[412,253]]},
     "pane-colour":{points:[[36,58],[168,58],[168,122],[36,122]]},
     "solder-light":{x:230,y:150},
+    "spacing-align":{points:[[60,120],[360,120],[360,200],[60,200]],row_a:140,row_b:180,
+      origin_column:70,near_pitch_pixels:22,far_pitch_pixels:26,minimum_contrast:.004,
+      preference:"coverage",polarity:"bright_peak"},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
+  configureAdoptedSpacing(operation());
   const others = state.captures.filter(item => item.id !== state.current?.id);
   const extra = element("other-captures");
   if (tool.maximum === 2) {
@@ -331,6 +347,24 @@ function configureControlPatches(example) {
   });
   container.append(demo);
 }
+function configureAdoptedSpacing(operationId) {
+  const container = element("adopted-spacing");
+  container.replaceChildren();
+  container.hidden = operationId !== "texture-ridge";
+  if (operationId !== "texture-ridge") return;
+  const saved = state.results.filter(item => item.operation === "spacing-align" && item.report?.adopted);
+  const choice = make("select");
+  choice.id = "spacing-result";
+  choice.append(option("", "Choose the adopted spacing finding"), ...saved.map(item =>
+    option(item.id, item.report.title + " · pitch " + item.report.adopted.pitch_pixels + " px")));
+  if (!saved.length) choice.append(option("", "No adopted spacing finding saved yet"));
+  const label = make("label", "Adopted spacing finding");
+  label.append(choice);
+  container.append(
+    label,
+    make("p", "Open the repeat shot of the same cell and light position, then pick the grade you saved."),
+  );
+}
 
 function inputForMeasurement(save) {
   const selected = state.current;
@@ -351,6 +385,8 @@ function inputForMeasurement(save) {
     if (!advanced || typeof advanced !== "object" || Array.isArray(advanced)) throw new Error("Advanced parameters must be a JSON object.");
     Object.assign(params, advanced);
   }
+  const adopted = element("spacing-result");
+  if (adopted && adopted.value) params.spacing_result_id = adopted.value;
   if (state.points.length) {
     if (tool.drawing === "pair" && state.points.length !== 2) throw new Error("Mark two locations on the image.");
     if (tool.drawing === "line" && state.points.length < 2) throw new Error("Mark at least two profile points.");
