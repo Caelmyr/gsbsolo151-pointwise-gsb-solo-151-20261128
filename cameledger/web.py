@@ -17,13 +17,14 @@ from .fieldreport import field_sheets
 from .intake import commit_capture_batch, example_manifest, stage_capture_batch
 from .restore import create_restored_survey, receipt
 from .survey_index import GROUPS, REVIEW_OPTIONS, event_timeline, search_saved
+from .masks import verify_mask_sheet
 from .operations import TOOLS, compute, known_operation, reproduce
 from .colour import inspect_point
 from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
-from .values import InputError, boolean, integer, mapping, sequence, text_value
+from .values import InputError, boolean, integer, mapping, record_id, sequence, text_value
 
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -245,6 +246,22 @@ def create_app(data_root=None):
     @app.post("/api/results/<result_id>/reproduce")
     def evidence_reproduce(result_id):
         return jsonify(reproduce(store, store.find_result(result_id)))
+
+    @app.post("/api/results/<result_id>/mask-verify")
+    def mask_verify(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "dual-mask":
+            raise InputError("This verification applies to a dual straight-grille mask sheet.")
+        data = payload()
+        capture_id = record_id(data.get("capture"), "capture")
+        handle = store.find_capture(capture_id, result.workspace_id)
+        frame = store.load_frame(handle)
+        report, arrays = verify_mask_sheet(frame, dict(result.params), result.report)
+        return jsonify(
+            decision=report["decision"], selected=report["selected"],
+            windows=report["windows"], grilles=report["grilles"],
+            statistics=report["statistics"],
+        )
 
     @app.post("/api/results/<result_id>/review")
     def evidence_review(result_id):

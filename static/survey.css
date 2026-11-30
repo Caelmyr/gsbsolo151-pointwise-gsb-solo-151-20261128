@@ -111,6 +111,11 @@ details summary{cursor:pointer;margin-bottom:7px}
 .downloads a{padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--paper)}
 #review-controls{padding:12px;background:var(--paper);border:1px solid var(--line);margin:13px 0}
 #eligible,#status-history{font-size:12px;margin:8px 0;color:var(--soft)}
+#mask-verify-controls{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+#mask-verify-controls h4{margin:4px 0}
+#mask-verify-controls label{display:block;margin:8px 0;max-width:340px}
+#mask-verify-result{font-size:12px;margin:8px 0;color:var(--soft)}
+#mask-verify-result.error{color:#8a2740;font-weight:650}
 #exchange-panel hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 #exchange-panel form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 dialog{width:min(550px,calc(100% - 25px));max-height:95vh;padding:18px;background:var(--paper);border:1px solid var(--line);border-radius:5px;color:var(--ink)}

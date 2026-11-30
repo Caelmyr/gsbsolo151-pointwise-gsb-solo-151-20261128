@@ -77,6 +77,12 @@
           <section id="review-controls">
             <h3>Inspection decision</h3>
             <div id="eligible"></div>
+            <div id="mask-verify-controls" hidden>
+              <h4>Re-mount mask verification</h4>
+              <label>Re-mounted transmitted capture<select id="mask-verify-capture"></select></label>
+              <button id="mask-verify-button" type="button">Verify mask re-mount</button>
+              <p id="mask-verify-result"></p>
+            </div>
             <form id="review-form" class="review-form">
               <label>Inspector initials<input id="reviewer" maxlength="50" required></label>
               <label>Notes<input id="review-note" maxlength="700"></label>

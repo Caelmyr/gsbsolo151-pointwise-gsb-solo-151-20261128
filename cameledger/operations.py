@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lead, lighting, lineaments, mosaic, patch_grid, native_check, objects, optical_quality, panes, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lead, lighting, lineaments, masks, mosaic, patch_grid, native_check, objects, optical_quality, panes, quality, reflectance, registration, render, routes, scale, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -35,6 +35,12 @@ TOOLS = OrderedDict([
                               {"maximum_came_luminance":.13,"spacing_mm":.02}, "path", "mm")),
     ("lead-gaps", Operation("Light interruptions in came", "Lead framework", 1, 1, "line", lead.interruptions,
                              {"maximum_came_luminance":.13,"spacing_mm":.02,"maximum_opening_mm":.45}, "path", "mm")),
+    ("dual-mask", Operation("Dual straight-grille mask sheet", "Lead framework", 1, 1, "line", masks.dual_grille_mask,
+                             {"maximum_came_luminance":.13,"spacing_mm":.02,
+                              "grille_a_period":6,"grille_a_tooth_width":2,"grille_a_origin":0,
+                              "grille_b_period":7,"grille_b_tooth_width":2,"grille_b_origin":0,
+                              "minimum_cells_per_window":3,"required_total_exposed":0,
+                              "allowed_window_spread":1000000}, "exposed_cells", "open columns")),
     ("came-network", Operation("Measured came network", "Lead framework", 1, 1, "polygon", lead.came_islands,
                                 {"maximum_came_luminance":.13,"minimum_pixels":10}, "edge", "linear luma")),
     ("pane-islands", Operation("Transmitted pane islands", "Glass and came", 1, 1, "polygon", panes.pane_islands,

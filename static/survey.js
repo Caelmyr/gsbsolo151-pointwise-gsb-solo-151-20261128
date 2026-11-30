@@ -13,6 +13,23 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Amber glass colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_cobalt_glass_cue:"Maximum cobalt glass cue",
+  maximum_came_luminance:"Transmitted-light threshold (luma)",
+  grille_a_period:"Grille A period (columns)", grille_a_tooth_width:"Grille A tooth width (columns)",
+  grille_a_origin:"Grille A scale origin (column)",
+  grille_b_period:"Grille B period (columns)", grille_b_tooth_width:"Grille B tooth width (columns)",
+  grille_b_origin:"Grille B scale origin (column)",
+  minimum_cells_per_window:"Minimum open cells per pane",
+  required_total_exposed:"Required total open cells",
+  allowed_window_spread:"Allowed pane-to-pane spread",
+  section_row:"Original section row", luminance_threshold:"Transmitted-light threshold (luma)",
+  pane_windows:"Pane windows", total_exposed:"Total open cells", window_spread:"Pane-to-pane spread",
+  feasible_scale_choices:"Feasible scale choices",
+  tooth_width:"Tooth width", origin:"Scale origin", period:"Period",
+  window:"Pane", first_original_column:"First original column", last_original_column:"Last original column",
+  original_columns:"Original columns", exposed_columns:"Open columns", exposed_cells:"Open cells",
+  grille_a_blocked_columns:"Grille A blocked columns", grille_b_blocked_columns:"Grille B blocked columns",
+  meets_minimum:"Meets minimum", grille_a_origin:"Grille A origin", grille_b_origin:"Grille B origin",
+  exposed_per_window:"Open cells per pane",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#171e35,#363f69,#61528b,#b8809b,#fbddb5)",
@@ -284,6 +301,7 @@ function updateFields() {
     scale:{references:[{points:[[30,278],[62,278]],length_mm:.64}]},
     "came-width":{points:[[24,70],[432,70]]},
     "lead-gaps":{points:[[45,253],[412,253]]},
+    "dual-mask":{points:[[45,253],[412,253]]},
     "pane-colour":{points:[[36,58],[168,58],[168,122],[36,122]]},
     "solder-light":{x:230,y:150},
   };
@@ -488,6 +506,7 @@ async function showFinding(id) {
   element("table-choice").replaceChildren(...data.tables.map(table => option(table,itemLabel(table))));
   element("eligible").textContent = data.review.eligibility.reason;
   element("verify-result").disabled = !data.review.eligibility.eligible;
+  paintMaskVerification(data);
   element("status-history").replaceChildren(...data.review.history.map(row => make("p",row.status + " · " + row.reviewer + " · " + longDate(row.recorded_at) + (row.note ? " · " + row.note : ""))));
   metrics(element("saved-stats"), data.report.statistics);
   reportData(element("saved-data"), data.report);
@@ -503,6 +522,42 @@ function updateEvidenceLinks() {
   element("download-plate").href = resURL(id,"plate.png") + "?" + settings(selected);
   element("download-grid").href = resURL(id,"grid.csv");
   element("download-table").href = resURL(id,"table.csv") + "?" + settings({name:element("table-choice").value});
+}
+function paintMaskVerification(data) {
+  const box = element("mask-verify-controls");
+  const picker = element("mask-verify-capture");
+  const result = element("mask-verify-result");
+  result.textContent = "";
+  if (data.operation !== "dual-mask") {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const transmitted = state.captures.filter(item => item.measurement.light_mode === "transmitted");
+  picker.replaceChildren(...transmitted.map(item => option(item.id, item.measurement.name)));
+}
+async function verifyMaskRemount() {
+  const data = state.active;
+  if (!data || data.operation !== "dual-mask") return;
+  const capture = element("mask-verify-capture").value;
+  if (!capture) throw new Error("Choose the re-mounted transmitted capture.");
+  const result = element("mask-verify-result");
+  result.textContent = "Re-mounting the saved sheet…";
+  try {
+    const reply = await fetchJSON(resURL(data.id, "mask-verify"), json({capture}));
+    const counts = reply.selected.exposed_per_window.join(", ");
+    if (reply.decision.usable) {
+      result.textContent = "PASS · per-pane open cells [" + counts + "] · total "
+        + reply.selected.total_exposed + " · spread " + reply.selected.window_spread;
+      result.classList.remove("error");
+    } else {
+      result.textContent = "FAIL · " + reply.decision.reason + " · per-pane [" + counts + "]";
+      result.classList.add("error");
+    }
+  } catch (error) {
+    result.textContent = error.message;
+    result.classList.add("error");
+  }
 }
 async function review(status) {
   const data = state.active;
@@ -570,6 +625,7 @@ click("reproduce-result",async () => {
   const data = await fetchJSON(resURL(state.active.id,"reproduce"),json({}));
   notice(data.match ? "The rerun matches the saved report and all measurement planes." : "One or more saved measurements differ from a rerun.", !data.match);
 });
+click("mask-verify-button",verifyMaskRemount);
 click("export-exchange",saveBundle);
 click("export-field-sheet",async () => {
   if (!state.survey) return;

@@ -13,6 +13,14 @@ STATES = ("verified", "retake", "note")
 
 def eligibility(result, arrays):
     decision = result.report.get("decision")
+    if result.operation == "dual-mask":
+        usable = isinstance(decision, dict) and decision.get("usable") is True
+        return {
+            "eligible": bool(usable),
+            "evidence_revision": result.fingerprint,
+            "reason": decision.get("reason") if isinstance(decision, dict) else
+            "The mask sheet has no recorded mounting decision.",
+        }
     if isinstance(decision, dict) and decision.get("usable") is False:
         return {
             "eligible": False,
