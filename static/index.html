@@ -74,6 +74,21 @@
           <div class="image-stage result-image"><img id="saved-image" alt="Saved measurement result"></div>
           <div id="saved-stats"></div>
           <div id="saved-data"></div>
+          <section id="clip-verify" class="clip-panel" hidden>
+            <h3>低压试夹单 · 本次带实表回照核验</h3>
+            <p id="clip-plan-line" class="clip-line"></p>
+            <div class="clip-verify-row">
+              <label class="clip-rephoto-label">重开原单后，选择同件阻签的另一张带实表回照
+                <select id="clip-rephoto" aria-label="带实表回照照片"></select>
+              </label>
+              <button id="clip-run" type="button" class="primary">读取回照并核验</button>
+            </div>
+            <div id="clip-output" aria-live="polite"></div>
+            <div class="clip-sign-row">
+              <button id="clip-sign" type="button">按本次真实回照签发核收</button>
+              <span id="clip-sign-hint" class="clip-sign-hint"></span>
+            </div>
+          </section>
           <section id="review-controls">
             <h3>Inspection decision</h3>
             <div id="eligible"></div>
@@ -114,6 +129,7 @@
       <select id="operation" aria-label="Measurement operation"></select>
       <div id="other-captures" class="field"></div>
       <div id="parameter-fields"></div>
+      <div id="clip-controls" class="clip-controls" hidden></div>
       <div id="control-patches" hidden></div>
       <details><summary>Additional parameters</summary><label>Advanced options (JSON)<textarea id="advanced" rows="4" placeholder="{}"></textarea></label></details>
       <div class="tool-actions"><button id="preview" disabled>Preview</button><button id="save" class="primary" disabled>Save finding</button></div>

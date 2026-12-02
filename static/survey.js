@@ -1,7 +1,7 @@
 "use strict";
 
 const element = id => document.getElementById(id);
-const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null };
+const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null, clip: { card: null, a: null, b: null } };
 const labels = {
   minimum_cover:"Required coverage", min_coverage:"Required scale support",
   minimum_support:"Required image support", cobalt_glass_threshold:"Cobalt glass-cue threshold",
@@ -13,6 +13,7 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Amber glass colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_cobalt_glass_cue:"Maximum cobalt glass cue",
+  min_ticks:"Each path minimum current (ticks/刻)",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#171e35,#363f69,#61528b,#b8809b,#fbddb5)",
@@ -91,6 +92,7 @@ async function loadSurvey(id, selected) {
   state.current = null;
   state.active = null;
   state.spots = [];
+  state.clip = { card: null, a: null, b: null };
   element("survey-select").value = id;
   element("survey-title").textContent = data.workspace.title;
   element("survey-location").textContent = data.workspace.location || "Local survey";
@@ -148,6 +150,11 @@ async function selectCapture(item) {
   showTab("measure");
   await Promise.all([paintView(), listSpots()]);
   remember();
+  if (clipIsActive()) {
+    state.clip = { card: null, a: null, b: null };
+    renderClipControls();
+    measure(false).catch(err => notice(err.message, true));
+  }
 }
 async function paintView() {
   const item = state.current;
@@ -316,6 +323,8 @@ function updateFields() {
   element("preview").disabled = !state.current;
   element("save").disabled = !state.current;
   element("analysis-result").hidden = true;
+  renderClipControls();
+  renderSolderClipBridge();
 }
 function configureControlPatches(example) {
   const container = element("control-patches");
@@ -424,6 +433,324 @@ function reportData(target, report) {
   }
   target.replaceChildren(...result);
 }
+
+// ---------------------------------------------------------------------------
+// Low-voltage clip sheet (低压试夹单)
+// ---------------------------------------------------------------------------
+
+const CLIP_OP = "clip-sheet";
+
+function clipIsActive() { return operation() === CLIP_OP; }
+
+function renderSolderClipBridge() {
+  const container = element("control-patches");
+  if (!container) return;
+  if (operation() !== "solder-light") return;
+  // configureControlPatches may already have added the exercise-position button
+  // for the synthetic CL-22 card; append the reusable clip-sheet entry.
+  if (container.querySelector("#solder-to-clip")) return;
+  const bridge = make("button", "低压试夹单 · 选 A/B 实际夹法并 Save finding", "clip-bridge");
+  bridge.id = "solder-to-clip";
+  bridge.type = "button";
+  bridge.addEventListener("click", () => {
+    element("operation").value = CLIP_OP;
+    element("operation").dispatchEvent(new Event("change"));
+    notice("已切换到低压试夹单：读取原片阻签灰码后选择 A/B 夹法。");
+  });
+  container.append(bridge);
+  container.hidden = false;
+}
+
+function clipCandidateSelect(path, selected) {
+  const card = state.clip.card;
+  const candidates = card?.candidates || [];
+  const select = make("select");
+  select.id = "clip-" + path.toLowerCase() + "-select";
+  select.dataset.parameter = "clip_" + path.toLowerCase();
+  select.setAttribute("aria-label", path + " 路实际夹法");
+  if (!candidates.length) {
+    select.append(option("", "先点 Preview 读取原片阻签灰码"));
+    return select;
+  }
+  select.append(option("", `选择 ${path} 路阻签…`));
+  for (const candidate of candidates) {
+    const item = option(String(candidate.value), `${candidate.role} · 阻值 ${candidate.value}（灰 ${candidate.gray}）`);
+    if (String(selected ?? "") === String(candidate.value)) item.selected = true;
+    select.append(item);
+  }
+  return select;
+}
+
+function renderClipControls() {
+  const container = element("clip-controls");
+  if (!container) return;
+  container.replaceChildren();
+  container.hidden = !clipIsActive();
+  if (!clipIsActive()) return;
+
+  const hint = make("p", "两条铅框试路 A/B 共节点、同一趟通电；每路只夹一件候选阻签，同件不得两路复用。灰码按页面给定格位实读：原签 y=10 的 x=70/88/106/124，电源 x=142、共用阻 x=160，灰码减 96 为数值。", "clip-hint");
+  container.append(hint);
+
+  const rowA = make("label", "A 路 · 接续检查（至少 5 刻）", "clip-field");
+  const selectA = clipCandidateSelect("A", state.clip.a);
+  rowA.append(selectA);
+  const rowB = make("label", "B 路 · 支路检测（至少 5 刻）", "clip-field");
+  const selectB = clipCandidateSelect("B", state.clip.b);
+  rowB.append(selectB);
+  container.append(rowA, rowB);
+
+  const bridge = make("button", "查看普通焊点暗/亮原照（Solder light check）", "clip-bridge");
+  bridge.type = "button";
+  bridge.addEventListener("click", () => {
+    element("operation").value = "solder-light";
+    element("operation").dispatchEvent(new Event("change"));
+  });
+  container.append(bridge);
+
+  selectA.addEventListener("change", () => {
+    state.clip.a = selectA.value ? Number(selectA.value) : null;
+    if (selectA.value && selectB.value && selectA.value === selectB.value) {
+      notice("同一件候选阻签不能同时夹给 A、B 两路。", true);
+    }
+  });
+  selectB.addEventListener("change", () => {
+    state.clip.b = selectB.value ? Number(selectB.value) : null;
+    if (selectA.value && selectB.value && selectA.value === selectB.value) {
+      notice("同一件候选阻签不能同时夹给 A、B 两路。", true);
+    }
+  });
+}
+
+function clipVerdictBanner(verdict, headline) {
+  const banner = make("div", headline || "", "clip-banner clip-" + verdict);
+  const tag = make("strong", {
+    accepted: "核收通过", rejected: "退回", pending: "待核",
+  }[verdict] || verdict);
+  banner.prepend(tag);
+  return banner;
+}
+
+function clipTable(rows, columns) {
+  const scroll = make("div", undefined, "table-scroll clip-table-scroll");
+  const table = make("table");
+  const header = make("tr");
+  for (const [key, title] of columns) header.append(make("th", title));
+  table.append(header);
+  for (const row of rows) {
+    const tr = make("tr");
+    for (const [key] of columns) {
+      const value = row[key];
+      let text;
+      if (typeof value === "boolean") text = value ? "是" : "否";
+      else if (value === null || value === undefined) text = "—";
+      else if (Array.isArray(value)) text = value.join(" / ");
+      else text = String(value);
+      const td = make("td", text);
+      if (key === "ok" || key === "handable" || key === "meets_requirement" || key === "true_read" || key === "A_pass" || key === "B_pass" || key === "both_pass") {
+        td.className = value ? "clip-ok" : "clip-bad";
+      }
+      tr.append(td);
+    }
+    table.append(tr);
+  }
+  scroll.append(table);
+  return scroll;
+}
+
+function renderClipPlan(report, target) {
+  const sheet = report.clip_sheet;
+  if (!sheet) return;
+  state.clip.card = sheet.card;
+  state.clip.a = sheet.assignment?.A?.value ?? null;
+  state.clip.b = sheet.assignment?.B?.value ?? null;
+  if (clipIsActive()) renderClipControls();
+
+  const wrap = make("div", undefined, "clip-plan");
+  const statusClass = report.decision?.status || "";
+  wrap.append(clipVerdictBanner(statusClass === "none_ready" ? "rejected" : statusClass === "partial_ready" ? "pending" : "accepted", report.decision?.reason || sheet.headline));
+
+  const card = sheet.card;
+  const cardLine = make("p", "原卡真读候选：" + card.candidates.map(c => `${c.role}=${c.value}（灰${c.gray}）`).join("、") +
+    `；电源=${sheet.supply.value}（灰${sheet.supply.gray_code}）；共用阻=${sheet.shared_resistor.value}（灰${sheet.shared_resistor.gray_code}）。`, "clip-line");
+  wrap.append(cardLine);
+
+  const branchCards = make("div", undefined, "clip-branch-cards");
+  for (const branch of sheet.branches || []) {
+    const cardNode = make("div", undefined, "clip-branch " + (branch.handable ? "clip-pass" : "clip-fail"));
+    cardNode.append(make("strong", `${branch.path} · ${branch.role}`));
+    cardNode.append(make("span", `装入阻签 ${branch.label_value ?? "—"} · 预测 ${branch.ticks ?? "—"} / ${branch.required_ticks} 刻`));
+    const bar = make("div", undefined, "tick-bar");
+    const fill = make("div", undefined, "tick-fill" + (branch.handable ? " fill-ok" : " fill-bad"));
+    const ratio = Math.min(1, (branch.ticks || 0) / Math.max(1, branch.required_ticks * 2));
+    fill.style.width = Math.round(ratio * 100) + "%";
+    bar.append(fill);
+    cardNode.append(bar);
+    cardNode.append(make("small", branch.reason));
+    branchCards.append(cardNode);
+  }
+  wrap.append(branchCards);
+
+  if (Array.isArray(sheet.recommendation) === false && sheet.recommendation) {
+    const rec = sheet.recommendation;
+    wrap.append(make("p", `建议夹法：A=${rec.A_label}（${rec.A_slot}，${rec.A_ticks} 刻）/ B=${rec.B_label}（${rec.B_slot}，${rec.B_ticks} 刻）` +
+      (rec.both_pass ? "，两路均达标。" : "，未能两路兼保。"), "clip-line"));
+  }
+  target.append(wrap);
+}
+
+function renderClipCheckOutput(check, target) {
+  target.replaceChildren();
+  if (!check) {
+    target.append(make("p", "重开此单后，在上方选择带实表回照照片并点「读取回照并核验」。", "clip-empty"));
+    return;
+  }
+  target.append(clipVerdictBanner(check.verdict, check.headline));
+
+  const summary = make("div", undefined, "clip-check-summary");
+  const installed = check.actual_installed || {};
+  const adoption = check.adoption || {};
+  summary.append(make("p", `回照实夹：A=${installed.A ?? "—"}、B=${installed.B ?? "—"}；原单采用：A=${adoption.A ?? "—"}、B=${adoption.B ?? "—"}；` +
+    `采用与回照一致：${check.adoption_match === true ? "是" : check.adoption_match === false ? "否" : "—"}。`, "clip-line"));
+  if (check.kcl) {
+    summary.append(make("p", `本趟分流 KCL：实测总电流 ${check.kcl.measured_total_ticks} 刻 vs 实测 A+B ${check.kcl.measured_branch_sum_ticks} 刻（差 ${check.kcl.difference_ticks} 刻，容差 ${check.kcl.tolerance_ticks}）→ ${check.kcl.ok ? "成立" : "不成立"}。`,
+      "clip-line " + (check.kcl.ok ? "clip-ok-text" : "clip-bad-text")));
+  }
+  summary.append(make("p", "可交支路：" + (check.handover_paths?.length ? check.handover_paths.join("、") : "无") +
+    (check.withheld_paths?.length ? "；未交保留原因：" + check.withheld_paths.join("、") : ""), "clip-line"));
+  target.append(summary);
+
+  const cellRows = (check.cells || []).map(cell => ({
+    cell: `${cell.role} (${cell.x},${cell.y})`,
+    gray: cell.gray_code ?? "—",
+    rgb: cell.rgb_center ? cell.rgb_center.join("/") : "—",
+    equal: cell.channels_equal ? "相等" : "不等",
+    supported: cell.supported ? "有" : "无",
+    read: cell.true_read ? "真读" : "非真读",
+    decoded: cell.decode || "—",
+  }));
+  const cellDetail = make("details", undefined, "data-block");
+  cellDetail.append(make("summary", "回照六格真读明细 · " + cellRows.length));
+  cellDetail.append(clipTable(cellRows, [["cell", "格子"], ["gray", "灰码"], ["rgb", "RGB"], ["equal", "通道"], ["supported", "支持"], ["read", "判定"], ["decoded", "解码"]]));
+  target.append(cellDetail);
+
+  if (check.model_checks?.length) {
+    const modelDetail = make("details", undefined, "data-block");
+    modelDetail.open = true;
+    modelDetail.append(make("summary", "与电源 / 共用阻 / 原采用的同组电值核对（一格舍入容差）"));
+    modelDetail.append(clipTable(check.model_checks, [
+      ["label", "电量"], ["measured_ticks", "实读刻"], ["predicted_ticks", "预测刻"],
+      ["difference_ticks", "差"], ["tolerance_ticks", "容差"], ["ok", "一致"],
+    ]));
+    target.append(modelDetail);
+  }
+
+  const branchRows = (check.branches || []).map(row => {
+    const pending = row.ticks === null || row.ticks === undefined;
+    return {
+      path: `${row.path} · ${row.role}`,
+      ticks: pending ? "—" : String(row.ticks),
+      required: row.required_ticks,
+      verdict: row.handable ? "可交" : pending ? "待核" : "未交",
+      ok: Boolean(row.handable),
+      reason: row.reason,
+    };
+  });
+  const branchDetail = make("details", undefined, "data-block");
+  branchDetail.open = true;
+  branchDetail.append(make("summary", "按本次真实支路电流判定交付（不用计算值替代）"));
+  const tableScroll = make("div", undefined, "table-scroll");
+  const table = make("table");
+  const header = make("tr");
+  for (const title of ["支路", "实测刻数", "要求刻数", "结论", "原因"]) header.append(make("th", title));
+  table.append(header);
+  for (const row of branchRows) {
+    const tr = make("tr");
+    const verdictCell = make("td", row.verdict);
+    verdictCell.className = row.ok ? "clip-ok" : "clip-bad";
+    tr.append(make("td", row.path), make("td", row.ticks), make("td", String(row.required)),
+      verdictCell, make("td", row.reason));
+    table.append(tr);
+  }
+  tableScroll.append(table);
+  branchDetail.append(tableScroll);
+  target.append(branchDetail);
+
+  if (check.reasons?.length) {
+    const reasons = make("div", undefined, "clip-reasons");
+    reasons.append(make("strong", "保留原因："));
+    for (const reason of check.reasons) reasons.append(make("p", "• " + reason));
+    target.append(reasons);
+  }
+}
+
+function renderClipSaved(data) {
+  const panel = element("clip-verify");
+  if (!panel) return;
+  const isClip = data.operation === CLIP_OP;
+  panel.hidden = !isClip;
+  if (!isClip) return;
+  const sheet = data.report?.clip_sheet;
+  element("clip-plan-line").textContent = sheet
+    ? `原单采用 A=${sheet.assignment?.A?.value ?? "—"}（${sheet.assignment?.A?.slot ?? "—"}）、B=${sheet.assignment?.B?.value ?? "—"}（${sheet.assignment?.B?.slot ?? "—"}）；电源 ${sheet.supply?.value ?? "—"}、共用阻 ${sheet.shared_resistor?.value ?? "—"}。保存于 ${longDate(data.created_at)}。`
+    : "";
+  const select = element("clip-rephoto");
+  const latest = data.clip_check ? clipCheckReport(data.clip_check) : null;
+  const current = data.clip_check?.rephoto_capture_id || select.value;
+  select.replaceChildren(option("", "选择带实表回照照片…"));
+  for (const item of state.captures) {
+    const meta = item.measurement || {};
+    const opt = option(item.id, `${item.measurement.name} · ${item.width}×${item.height} · ${meta.light_mode || ""}`);
+    if (item.id === current) opt.selected = true;
+    select.append(opt);
+  }
+  renderClipCheckOutput(latest, element("clip-output"));
+  refreshClipSignoff(data);
+}
+
+function clipCheckReport(record) {
+  if (!record) return null;
+  return record.report || record;
+}
+
+function refreshClipSignoff(data) {
+  const active = data || state.active;
+  const check = clipCheckReport(active?.clip_check);
+  const ok = check?.verdict === "accepted";
+  element("clip-sign").disabled = !ok;
+  element("clip-sign-hint").textContent = ok
+    ? "本次回照核验通过，填写师傅初签后可签发核收。"
+    : check ? `当前核验结论：${check.verdict === "pending" ? "待核" : "退回"}；须先取得通过的本次真实回照。`
+            : "尚未读取本次带实表回照，签发按钮锁定。";
+  const verifyButton = element("verify-result");
+  if (active?.operation === CLIP_OP) {
+    verifyButton.disabled = !ok;
+    const eligibility = element("eligible");
+    if (eligibility) {
+      eligibility.textContent = ok
+        ? "低压试夹单已有本次真实回照且核验通过；填写初签后可 Verify finding 核收。"
+        : (check ? `低压试夹单回照核验为「${check.verdict === "accepted" ? "通过" : check.verdict === "pending" ? "待核" : "退回"}」，暂不能 Verify finding。`
+                 : "低压试夹单签发必须看到本次带实表回照并通过核验。");
+    }
+  }
+}
+
+async function runClipCheck() {
+  if (!state.active?.id) throw new Error("先重开已保存的低压试夹单。");
+  const rephotoId = element("clip-rephoto").value;
+  if (!rephotoId) throw new Error("选择同件阻签的另一张带实表回照。");
+  notice("正在读取回照灰码并核验…");
+  const record = await fetchJSON(resURL(state.active.id, "clip-check"), json({ rephoto_capture_id: rephotoId }));
+  state.active.clip_check = record;
+  const check = clipCheckReport(record);
+  renderClipCheckOutput(check, element("clip-output"));
+  refreshClipSignoff(state.active);
+  if (check?.verdict === "accepted") {
+    const note = element("review-note");
+    if (!note.value.trim()) note.value = check.headline;
+  }
+  notice(check?.verdict === "accepted" ? "回照核验通过。" : check?.verdict === "pending" ? "回照缺格，待核。" : "回照核验不合，已退回并保留原因。", check?.verdict !== "accepted");
+}
+
 async function measure(save) {
   const body = inputForMeasurement(save);
   notice(save ? "Saving finding…" : "Measuring…");
@@ -435,6 +762,7 @@ async function measure(save) {
     element("analysis-title").textContent = report.title;
     metrics(element("analysis-stats"), report.statistics);
     reportData(element("analysis-details"), report);
+    if (operation() === CLIP_OP) renderClipPlan(report, element("analysis-details"));
     notice(save ? "Finding saved." : "Measurement complete.");
     if (save) {
       await listFindings();
@@ -493,6 +821,7 @@ async function showFinding(id) {
   reportData(element("saved-data"), data.report);
   updateEvidenceLinks();
   paintFindings();
+  renderClipSaved(data);
 }
 function updateEvidenceLinks() {
   const id = state.active?.id;
@@ -543,7 +872,12 @@ on("overlay","pointermove",ev => {
 });
 on("overlay","click",ev => pick(ev).catch(err));
 on("capture-image","load",drawOverlay);
-on("operation","change",() => {resetMarks(); updateFields();});
+on("operation","change",() => {
+  resetMarks();
+  if (operation() === CLIP_OP) state.clip = { card: null, a: null, b: null };
+  updateFields();
+  if (clipIsActive() && state.current) measure(false).catch(err => notice(err.message, true));
+});
 on("survey-select","change",ev => {if (ev.target.value) loadSurvey(ev.target.value).catch(err);});
 on("view-style","change",() => paintView().catch(err));
 on("palette","change",() => paintView().catch(err));
@@ -565,6 +899,16 @@ for (const button of document.querySelectorAll("[data-close]")) button.addEventL
 click("preview",() => measure(false));
 click("save",() => measure(true));
 click("retake-result",() => review("retake"));
+click("clip-run",() => runClipCheck());
+click("clip-sign",async () => {
+  if (!state.active) return;
+  if (!element("reviewer").value.trim()) {
+    notice("请先在「Inspection decision」填写师傅初签，再签发核收。", true);
+    element("reviewer").focus();
+    return;
+  }
+  element("verify-result").click();
+});
 click("reproduce-result",async () => {
   if (!state.active) return;
   const data = await fetchJSON(resURL(state.active.id,"reproduce"),json({}));

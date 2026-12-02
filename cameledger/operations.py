@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lead, lighting, lineaments, mosaic, patch_grid, native_check, objects, optical_quality, panes, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lead, lighting, lineaments, mosaic, patch_grid, native_check, objects, optical_quality, panes, quality, reflectance, registration, render, routes, scale, texture, transects, clipsheet
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -45,6 +45,8 @@ TOOLS = OrderedDict([
                                {"minimum_clear_luminance":.22,"edge_margin_mm":.04}, "edge", "mm")),
     ("solder-light", Operation("Solder light check", "Lead framework", 2, 2, "point", lighting.solder_light,
                                 {"radius":1,"maximum_transmitted":.16,"minimum_reflected":.41,"minimum_cue_share":.4}, "glint", "linear luma")),
+    ("clip-sheet", Operation("低压试夹单", "Lead framework", 1, 1, "none",
+                              clipsheet.clip_sheet_plan, {"min_ticks":5}, "clip_chosen", "scale tick")),
     ("solder-islands", Operation("Reflected solder candidates", "Lead framework", 1, 1, "polygon", lighting.reflected_joint_islands,
                                   {"minimum_brightness":.47,"minimum_local_rise":.13,"minimum_pixels":5}, "glint", "linear luma")),
     ("pane-haze", Operation("Glazing haze comparison", "Glass and came", 2, 2, "polygon", lighting.surface_haze,

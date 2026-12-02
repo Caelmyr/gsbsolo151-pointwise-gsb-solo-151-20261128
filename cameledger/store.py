@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS spot(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spots_by_capture ON spot(capture_id);
+CREATE TABLE IF NOT EXISTS clip_check(
+  id TEXT PRIMARY KEY, result_id TEXT NOT NULL REFERENCES result(id),
+  workspace_id TEXT NOT NULL REFERENCES workspace(id),
+  rephoto_capture_id TEXT NOT NULL REFERENCES capture(id),
+  report TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clip_checks_by_result ON clip_check(result_id, created_at);
 """
 
 
@@ -463,3 +470,42 @@ class WorkspaceStore:
         with closing(self.connect()) as conn:
             rows = conn.execute("SELECT * FROM review WHERE result_id=? ORDER BY revision", (result.id,)).fetchall()
         return [dict(row) for row in rows]
+
+    def add_clip_check(self, result_id, workspace_id, rephoto_capture_id, report):
+        result = self.find_result(result_id)
+        key = uuid4().hex
+        stamp = now_iso()
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO clip_check VALUES (?,?,?,?,?,?)",
+                (key, result.id, workspace_id, rephoto_capture_id, json_text(report), stamp),
+            )
+        return self.find_clip_check(key)
+
+    @staticmethod
+    def _clip_check_row(row):
+        return {
+            "id": row["id"], "result_id": row["result_id"], "workspace_id": row["workspace_id"],
+            "rephoto_capture_id": row["rephoto_capture_id"], "created_at": row["created_at"],
+            "report": json.loads(row["report"]),
+        }
+
+    def find_clip_check(self, check_id):
+        key = record_id(check_id, "clip check")
+        with closing(self.connect()) as conn:
+            row = conn.execute("SELECT * FROM clip_check WHERE id=?", (key,)).fetchone()
+        if row is None:
+            raise MissingRecord("The clip-sheet re-photo check no longer exists.")
+        return self._clip_check_row(row)
+
+    def list_clip_checks(self, result_id):
+        result = self.find_result(result_id)
+        with closing(self.connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM clip_check WHERE result_id=? ORDER BY created_at,id", (result.id,)
+            ).fetchall()
+        return [self._clip_check_row(row) for row in rows]
+
+    def latest_clip_check(self, result_id):
+        checks = self.list_clip_checks(result_id)
+        return checks[-1] if checks else None

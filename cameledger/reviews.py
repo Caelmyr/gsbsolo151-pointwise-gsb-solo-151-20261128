@@ -41,6 +41,16 @@ def change_status(store, result_id, payload):
     permission = eligibility(result, planes)
     if state == "verified" and not permission["eligible"]:
         raise InputError(permission["reason"])
+    if state == "verified" and result.operation == "clip-sheet":
+        latest_check = store.latest_clip_check(result_id)
+        if latest_check is None:
+            raise InputError("低压试夹单签发前，必须先选择带实表回照并完成本次回照核验。")
+        check_report = latest_check.get("report") or {}
+        if check_report.get("verdict") != "accepted":
+            reasons = check_report.get("reasons") or [check_report.get("headline") or "回照核验未通过。"]
+            joined = "；".join(str(item).rstrip("。") for item in reasons)
+            raise InputError("低压试夹单本次回照核验为「" + str(check_report.get("verdict", "unknown"))
+                             + "」，不能签发：" + joined + "。")
     expected = integer(payload.get("revision", 0), "Previous review revision", 0, 100000)
     observer = text_value(payload.get("reviewer", ""), "Inspector initials", 50)
     note = text_value(payload.get("note", ""), "Review note", 700, required=state != "verified")

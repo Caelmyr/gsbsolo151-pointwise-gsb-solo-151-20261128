@@ -10,6 +10,7 @@ from flask import Flask, g, jsonify, make_response, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
+from .clipsheet import verify_clip_check
 from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
@@ -23,7 +24,7 @@ from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
-from .values import InputError, boolean, integer, mapping, sequence, text_value
+from .values import InputError, boolean, integer, mapping, record_id, sequence, text_value
 
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -221,7 +222,37 @@ def create_app(data_root=None):
         result = store.find_result(result_id)
         store.verify_result_sources(result)
         state = review_directory(store, result)
-        return jsonify(result.public() | {"review": state, "tables": fields_for(result.report), "restore_receipt": receipt(store, result)})
+        clip_checks = store.list_clip_checks(result_id) if result.operation == "clip-sheet" else []
+        latest_clip = clip_checks[-1] if clip_checks else None
+        latest_clip_report = (latest_clip or {}).get("report") if latest_clip else None
+        return jsonify(result.public() | {"review": state, "tables": fields_for(result.report),
+                                         "restore_receipt": receipt(store, result),
+                                         "clip_check": latest_clip,
+                                         "clip_checks": clip_checks,
+                                         "clip_verdict": (latest_clip_report or {}).get("verdict"),
+                                         "clip_signoff_eligible": bool(
+                                             latest_clip_report and latest_clip_report.get("verdict") == "accepted")})
+
+    @app.post("/api/results/<result_id>/clip-check")
+    def evidence_clip_check(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "clip-sheet":
+            raise InputError("This saved finding is not a low-voltage clip sheet.")
+        store.verify_result_sources(result)
+        data = payload()
+        rephoto_id = record_id(data.get("rephoto_capture_id"), "re-photo capture")
+        rephoto_handle = store.find_capture(rephoto_id, result.workspace_id)
+        rephoto_frame = store.load_frame(rephoto_handle)
+        check_report = verify_clip_check(result.report, rephoto_frame)
+        check = store.add_clip_check(result_id, result.workspace_id, rephoto_handle.id, check_report)
+        return jsonify(check), 201
+
+    @app.get("/api/results/<result_id>/clip-checks")
+    def evidence_clip_checks(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "clip-sheet":
+            raise InputError("This saved finding is not a low-voltage clip sheet.")
+        return jsonify(checks=store.list_clip_checks(result_id))
 
     @app.get("/api/results/<result_id>/view.png")
     def evidence_view(result_id):
